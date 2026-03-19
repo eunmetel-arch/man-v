@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0a0a0f" />
+  <title>MANGA VAULT ✦</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{background:#0a0a0f}
+    textarea:focus{border-color:#FFE66D44!important}
+    input:focus{border-color:#FFE66D44!important}
+    .sub-btn:hover:not(:disabled){filter:brightness(1.08);transform:translateY(-1px)}
+    .hov:hover{opacity:.8}
+    .idea-card:hover{transform:translateY(-1px)}
+    .sw:hover{border-color:#FFE66D88!important;color:#FFE66D!important}
+    .spin{display:inline-block;animation:spin .8s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .ei{animation:ei .2s ease}
+    @keyframes ei{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+    .ti{animation:ti .3s ease}
+    @keyframes ti{from{opacity:0;transform:translateX(-50%) translateY(8px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+    ::-webkit-scrollbar{width:5px}
+    ::-webkit-scrollbar-track{background:#0a0a0f}
+    ::-webkit-scrollbar-thumb{background:#1e1e2e;border-radius:3px}
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect}=React;
+
+const CATS={
+  캐릭터:{icon:"◉",color:"#FF6B6B"},스토리:{icon:"◈",color:"#4ECDC4"},
+  세계관:{icon:"◆",color:"#FFE66D"},감정씬:{icon:"◎",color:"#FF8CC8"},
+  개그:{icon:"◐",color:"#95E06C"},대사:{icon:"◑",color:"#A78BFA"},
+  연출:{icon:"◒",color:"#FB923C"},기타:{icon:"○",color:"#94A3B8"},
+};
+
+const SW=[
+  ["비밀","계단","새벽 3시","낯선 번호","첫사랑"],
+  ["교복","지붕","편의점","빗소리","쪽지"],
+  ["거짓말","악수","유리창","반지하","교환일기"],
+  ["전학생","사진관","우산","타임캡슐","벽화"],
+  ["기억상실","쌍둥이","금지구역","마지막 버스","달빛"],
+  ["복수","선생님","공중전화","빈 교실","향수"],
+  ["시험지","옥상","졸업앨범","자판기","소문"],
+  ["이름","소나기","편지함","수면부족","평행세계"],
+];
+const SS=[
+  "그 애는 매일 나를 보고 있었지만, 나는 몰랐다",
+  "틀린 답을 썼는데 정답이 됐다","버려진 줄 알았던 것이 돌아왔다",
+  "처음으로 거짓말을 했다. 그것도 나 자신에게",
+  "우연이라고 하기엔 너무 많이 마주쳤다","그 방문을 열지 말았어야 했다",
+  "이름을 불렀는데 다른 사람이 뒤를 돌아봤다","사라진 건 물건이 아니라 기억이었다",
+  "고백을 받은 날, 나는 다른 사람을 생각했다","마지막이라고 생각했는데 시작이었다",
+  "두 사람은 서로 모르는 척했지만, 모두가 알고 있었다",
+  "그게 거짓말인 걸 알면서도 믿고 싶었다","연락이 끊긴 그날, 사실 나도 보냈었다",
+  "웃으면서 말했는데 눈은 울고 있었다","그림 속 인물이 매일 조금씩 달라지고 있었다",
+];
+
+const SYS_MEMO=`당신은 만화 작가의 창작 보조 AI입니다.
+사용자가 입력한 만화 소재 메모를 분석하여 아래 JSON 형식으로만 응답하세요.
+{"category":"캐릭터|스토리|세계관|감정씬|개그|대사|연출|기타","refined":"다듬어진 소재 설명 (2~4문장, 만화적 표현으로 구체화)","tags":["태그1","태그2","태그3"],"hook":"이 소재의 핵심 매력 포인트 한 줄"}`;
+
+const SYS_COMBINE=`당신은 만화 시나리오 작가입니다. JSON으로만 응답하세요.
+{"title":"만화 제목","logline":"한 줄 소개 50자 이내","genre":"장르","synopsis":"시놉시스 3~5문장","scenes":[{"act":"오프닝","desc":"묘사"},{"act":"발단","desc":"묘사"},{"act":"전환점","desc":"묘사"},{"act":"클라이맥스","desc":"묘사"},{"act":"결말","desc":"묘사"}],"highlight":"가장 인상적인 장면 연출 아이디어"}`;
+
+const SYS_SCENE=`당신은 만화 장면 연출가입니다. JSON으로만 응답하세요.
+{"title":"장면 제목","mood":"분위기 한 단어","panels":[{"no":1,"shot":"카메라 각도","desc":"칸 묘사","sfx":"효과음or대사"},{"no":2,"shot":"...","desc":"...","sfx":"..."},{"no":3,"shot":"...","desc":"...","sfx":"..."},{"no":4,"shot":"...","desc":"...","sfx":"..."},{"no":5,"shot":"...","desc":"...","sfx":"..."}],"note":"연출 포인트 한 줄"}`;
+
+const SYS_STORY=`당신은 단편 만화 시나리오 작가입니다. JSON으로만 응답하세요.
+{"title":"제목","genre":"장르","protagonist":"주인공 한 줄 소개","situation":"상황 설정 2~3문장","acts":[{"act":"1화 — 도입","content":"3~4문장"},{"act":"2화 — 전개","content":"3~4문장"},{"act":"3화 — 반전","content":"3~4문장"},{"act":"4화 — 결말","content":"3~4문장"}],"lastline":"마지막 컷 묘사","theme":"주제 한 줄"}`;
+
+function ApiModal({onSave}){
+  const[k,setK]=useState("");
+  return(
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.88)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:200}}>
+      <div style={{background:"#111118",border:"1px solid #2a2a3a",borderRadius:12,padding:32,maxWidth:440,width:"90%"}}>
+        <div style={{color:"#FFE66D",fontFamily:"monospace",fontSize:13,letterSpacing:".15em",marginBottom:8}}>✦ MANGA VAULT</div>
+        <div style={{color:"#e8e4dc",fontSize:16,fontWeight:600,marginBottom:8,fontFamily:"'Noto Serif KR',serif"}}>Anthropic API 키를 입력해주세요</div>
+        <p style={{color:"#666",fontSize:12,lineHeight:1.7,marginBottom:20,fontFamily:"monospace"}}>
+          키는 이 기기의 localStorage에만 저장됩니다.<br/>
+          <a href="https://console.anthropic.com" target="_blank" style={{color:"#4ECDC4"}}>console.anthropic.com</a>에서 발급받을 수 있어요.
+        </p>
+        <input value={k} onChange={e=>setK(e.target.value)} placeholder="sk-ant-..."
+          style={{width:"100%",background:"#0a0a0f",border:"1px solid #333",borderRadius:6,padding:"10px 14px",color:"#e8e4dc",fontSize:13,outline:"none",fontFamily:"monospace",marginBottom:12,boxSizing:"border-box"}}/>
+        <button onClick={()=>k.trim()&&onSave(k.trim())} disabled={!k.trim()}
+          style={{background:"#FFE66D",color:"#000",border:"none",borderRadius:6,padding:"10px 20px",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"monospace",opacity:k.trim()?1:.4}}>
+          저장하고 시작하기 ✦
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function App(){
+  const[apiKey,setApiKey]=useState(()=>localStorage.getItem("mv-key")||"");
+  const[tab,setTab]=useState(0);
+  const[ideas,setIdeas]=useState([]);
+  const[memo,setMemo]=useState("");
+  const[loading,setLoading]=useState(false);
+  const[filter,setFilter]=useState("전체");
+  const[search,setSearch]=useState("");
+  const[expanded,setExpanded]=useState(null);
+  const[toast,setToast]=useState(null);
+  const[sel,setSel]=useState([]);
+  const[combining,setCombining]=useState(false);
+  const[story,setStory]=useState(null);
+  const[sWords,setSWords]=useState([]);
+  const[sSent,setSSent]=useState("");
+  const[sLoading,setSLoading]=useState(false);
+  const[sResult,setSResult]=useState("");
+  const[sMode,setSMode]=useState("idea");
+  const[genContent,setGenContent]=useState(null);
+
+  useEffect(()=>{
+    const s=localStorage.getItem("mv-data");
+    if(s)setIdeas(JSON.parse(s));
+    rollSpark();
+  },[]);
+  useEffect(()=>{localStorage.setItem("mv-data",JSON.stringify(ideas));},[ideas]);
+
+  const saveKey=k=>{localStorage.setItem("mv-key",k);setApiKey(k);};
+  const showToast=(msg,type="ok")=>{setToast({msg,type});setTimeout(()=>setToast(null),2800);};
+  const copyText=(text,e)=>{e?.stopPropagation();navigator.clipboard.writeText(text).then(()=>showToast("복사됐어요!")).catch(()=>showToast("복사 실패","err"));};
+
+  const rollSpark=()=>{
+    const row=SW[Math.floor(Math.random()*SW.length)];
+    setSWords([...row].sort(()=>Math.random()-.5).slice(0,5));
+    setSSent(SS[Math.floor(Math.random()*SS.length)]);
+    setSResult("");setGenContent(null);
+  };
+
+  const ai=async(system,messages,max=1000)=>{
+    const body={model:"claude-sonnet-4-20250514",max_tokens:max,messages};
+    if(system)body.system=system;
+    const r=await fetch("https://api.anthropic.com/v1/messages",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","x-api-key":apiKey,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+      body:JSON.stringify(body)
+    });
+    const d=await r.json();
+    if(d.error)throw new Error(d.error.message);
+    return d.content?.map(b=>b.text||"").join("")||"";
+  };
+
+  const handleSubmit=async()=>{
+    if(!memo.trim()||loading)return;
+    setLoading(true);const raw=memo.trim();setMemo("");
+    try{
+      const t=await ai(SYS_MEMO,[{role:"user",content:raw}]);
+      const p=JSON.parse(t.replace(/```json|```/g,"").trim());
+      const idea={id:Date.now(),raw,category:p.category||"기타",refined:p.refined||raw,tags:p.tags||[],hook:p.hook||"",createdAt:new Date().toISOString()};
+      setIdeas(prev=>[idea,...prev]);setExpanded(idea.id);showToast("소재가 저장됐어요!");
+    }catch(e){showToast("오류: "+e.message,"err");}
+    finally{setLoading(false);}
+  };
+
+  const delIdea=(id,e)=>{e?.stopPropagation();setIdeas(p=>p.filter(i=>i.id!==id));setSel(p=>p.filter(i=>i!==id));if(expanded===id)setExpanded(null);showToast("삭제됐어요");};
+  const toggleSel=(id,e)=>{e.stopPropagation();setSel(p=>p.includes(id)?p.filter(i=>i!==id):p.length<6?[...p,id]:p);};
+
+  const handleCombine=async()=>{
+    if(sel.length<2||combining)return;
+    setCombining(true);setStory(null);
+    const picks=ideas.filter(i=>sel.includes(i.id));
+    const prompt=picks.map((p,idx)=>`소재 ${idx+1} [${p.category}]: ${p.refined||p.raw}`).join("\n");
+    try{
+      const t=await ai(SYS_COMBINE,[{role:"user",content:prompt}],1500);
+      setStory(JSON.parse(t.replace(/```json|```/g,"").trim()));
+    }catch(e){showToast("오류: "+e.message,"err");}
+    finally{setCombining(false);}
+  };
+
+  const handleSparkIdea=async()=>{
+    setSLoading(true);setSResult("");setGenContent(null);
+    try{
+      const t=await ai(null,[{role:"user",content:`다음 키워드와 문장을 참고해서 만화 소재 아이디어를 3가지 제안해줘.\n키워드: ${sWords.join(", ")}\n문장: "${sSent}"\n\n각각 짧게 2~3문장으로, 번호 리스트로 출력해줘.`}],1200);
+      setSResult(t);
+    }catch(e){showToast("오류: "+e.message,"err");}
+    finally{setSLoading(false);}
+  };
+
+  const handleSparkScene=async()=>{
+    setSLoading(true);setGenContent(null);
+    try{
+      const t=await ai(SYS_SCENE,[{role:"user",content:`키워드: ${sWords.join(", ")}\n문장 힌트: "${sSent}"\n\n이 재료로 강렬한 만화 장면 1개를 5칸 구성으로 만들어줘.`}],1500);
+      setGenContent({type:"scene",data:JSON.parse(t.replace(/```json|```/g,"").trim())});
+    }catch(e){showToast("오류: "+e.message,"err");}
+    finally{setSLoading(false);}
+  };
+
+  const handleSparkStory=async()=>{
+    setSLoading(true);setGenContent(null);
+    try{
+      const t=await ai(SYS_STORY,[{role:"user",content:`키워드: ${sWords.join(", ")}\n문장 힌트: "${sSent}"\n\n이 재료로 단편 만화 이야기(4화 구성)를 만들어줘.`}],2000);
+      setGenContent({type:"story",data:JSON.parse(t.replace(/```json|```/g,"").trim())});
+    }catch(e){showToast("오류: "+e.message,"err");}
+    finally{setSLoading(false);}
+  };
+
+  const useIdea=text=>{setMemo(text);setTab(0);showToast("소재 금고 탭에서 저장하세요!");};
+
+  const doExportTxt=()=>{
+    const lines=["# MANGA VAULT 소재 내보내기",`날짜: ${new Date().toLocaleDateString("ko-KR")}`,`총 ${ideas.length}개`,"","---",""];
+    ideas.forEach((idea,i)=>{lines.push(`## ${i+1}. [${idea.category}] ${idea.hook||idea.raw.slice(0,30)}`);lines.push(`원본: ${idea.raw}`);lines.push(`AI 정리: ${idea.refined}`);if(idea.tags.length)lines.push(`태그: ${idea.tags.map(t=>"#"+t).join(" ")}`);lines.push("");});
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([lines.join("\n")],{type:"text/plain;charset=utf-8"}));a.download=`manga-vault-${new Date().toISOString().slice(0,10)}.txt`;a.click();showToast("내보내기 완료!");
+  };
+  const doExportJSON=()=>{
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(ideas,null,2)],{type:"application/json"}));a.download=`manga-vault-${new Date().toISOString().slice(0,10)}.json`;a.click();showToast("JSON 내보내기 완료!");
+  };
+
+  const filtered=ideas.filter(idea=>{
+    const mc=filter==="전체"||idea.category===filter;
+    const q=search.toLowerCase();
+    const ms=!q||idea.raw.toLowerCase().includes(q)||idea.refined.toLowerCase().includes(q)||idea.tags.some(t=>t.toLowerCase().includes(q));
+    return mc&&ms;
+  });
+  const counts=ideas.reduce((a,i)=>{a[i.category]=(a[i.category]||0)+1;return a;},{});
+  const fmt=iso=>{const d=new Date(iso);return`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;};
+
+  const R={
+    root:{minHeight:"100vh",background:"#0a0a0f",color:"#e8e4dc",fontFamily:"'Noto Serif KR',Georgia,serif"},
+    hdr:{borderBottom:"1px solid #1e1e2e",padding:"0 20px",background:"#0a0a0f",position:"sticky",top:0,zIndex:10},
+    hdrI:{maxWidth:760,margin:"0 auto",display:"flex",alignItems:"center",justifyContent:"space-between",height:52},
+    logo:{display:"flex",alignItems:"center",gap:8},
+    lmark:{color:"#FFE66D",fontSize:16},
+    ltxt:{fontFamily:"monospace",fontWeight:700,fontSize:13,letterSpacing:".2em"},
+    hmeta:{fontSize:11,color:"#444",fontFamily:"monospace"},
+    expBtn:{background:"transparent",border:"1px solid #2a2a3a",borderRadius:4,color:"#666",padding:"4px 10px",fontSize:11,cursor:"pointer",fontFamily:"monospace"},
+    tabBar:{display:"flex",borderBottom:"1px solid #1e1e2e",padding:"0 20px",maxWidth:760,margin:"0 auto"},
+    tabBtn:{background:"transparent",border:"none",borderBottom:"2px solid transparent",color:"#555",padding:"12px 18px",fontSize:13,cursor:"pointer",fontFamily:"monospace",display:"flex",alignItems:"center",gap:6,transition:"color .15s"},
+    tabBtnA:{color:"#FFE66D",borderBottomColor:"#FFE66D"},
+    badge:{background:"#4ECDC4",color:"#000",borderRadius:10,padding:"1px 6px",fontSize:10,fontWeight:700},
+    main:{maxWidth:760,margin:"0 auto",padding:"28px 20px 100px"},
+    lbl:{fontSize:10,letterSpacing:".18em",color:"#666",fontFamily:"monospace",textTransform:"uppercase",marginBottom:10},
+    hint:{fontSize:11,color:"#444",fontFamily:"monospace"},
+    ta:{width:"100%",background:"#111118",border:"1px solid #222230",borderRadius:8,padding:"12px 14px",color:"#e8e4dc",fontSize:14,lineHeight:1.7,resize:"vertical",outline:"none",fontFamily:"'Noto Serif KR',Georgia,serif",boxSizing:"border-box",display:"block"},
+    sbtn:{background:"#FFE66D",color:"#0a0a0f",border:"none",borderRadius:6,padding:"9px 20px",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"monospace",display:"flex",alignItems:"center",gap:6},
+    chip:{background:"#111118",border:"1px solid #222230",borderRadius:20,padding:"4px 12px",fontSize:11,color:"#777",cursor:"pointer",fontFamily:"monospace"},
+    chipA:{background:"#FFE66D22",borderColor:"#FFE66D",color:"#FFE66D"},
+    srch:{width:"100%",background:"#111118",border:"1px solid #222230",borderRadius:6,padding:"7px 12px",color:"#e8e4dc",fontSize:13,outline:"none",fontFamily:"monospace",boxSizing:"border-box",display:"block"},
+    chint:{fontSize:11,color:"#4ECDC4",fontFamily:"monospace",marginBottom:14,background:"#4ECDC411",borderRadius:6,padding:"7px 12px"},
+    grid:{display:"flex",flexDirection:"column",gap:10},
+    empty:{color:"#333",fontSize:13,textAlign:"center",padding:"48px 0",fontFamily:"monospace"},
+    card:{background:"#111118",border:"1px solid transparent",borderRadius:10,padding:"14px 16px",cursor:"pointer",transition:"border-color .2s,transform .15s",outline:"1px solid #1e1e2e"},
+    ctop:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:8},
+    cbadge:{fontSize:10,padding:"2px 9px",borderRadius:10,fontFamily:"monospace",fontWeight:600,letterSpacing:".05em"},
+    cdate:{fontSize:10,color:"#3a3a4a",fontFamily:"monospace"},
+    selbtn:{background:"#1a1a28",border:"1px solid #2a2a3a",borderRadius:4,color:"#4ECDC4",padding:"2px 7px",fontSize:12,cursor:"pointer"},
+    hook:{borderLeft:"2px solid",paddingLeft:10,marginBottom:8,fontSize:13,fontStyle:"italic",color:"#aaa",lineHeight:1.5},
+    raw:{fontSize:13,color:"#666",lineHeight:1.65,margin:0},
+    exbox:{marginTop:14,borderTop:"1px solid #1e1e2e",paddingTop:14},
+    rlbl:{fontSize:10,color:"#FFE66D",fontFamily:"monospace",marginBottom:6,letterSpacing:".1em"},
+    rtxt:{fontSize:13,color:"#d4d0c8",lineHeight:1.8,margin:"0 0 12px"},
+    tags:{display:"flex",flexWrap:"wrap",gap:5,marginBottom:12},
+    tag:{fontSize:10,color:"#444",background:"#1a1a28",padding:"2px 9px",borderRadius:10,fontFamily:"monospace"},
+    del:{background:"transparent",border:"1px solid #2a2a3a",borderRadius:4,color:"#444",padding:"3px 10px",fontSize:11,cursor:"pointer",fontFamily:"monospace"},
+    cpy:{background:"transparent",border:"1px solid #3a3a4a",borderRadius:4,color:"#4ECDC4",padding:"3px 10px",fontSize:11,cursor:"pointer",fontFamily:"monospace"},
+    sch:{background:"#111118",borderLeft:"3px solid",borderRadius:6,padding:"10px 12px",display:"flex",alignItems:"center",gap:0,outline:"1px solid #1e1e2e"},
+    rmv:{background:"transparent",border:"none",color:"#444",cursor:"pointer",fontSize:14,padding:"0 4px"},
+    cbtn:{background:"#4ECDC4",color:"#000",border:"none",borderRadius:6,padding:"10px 22px",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"monospace",display:"flex",alignItems:"center",gap:6,marginBottom:8},
+    sbox:{background:"#111118",border:"1px solid #4ECDC433",borderRadius:10,padding:20,marginTop:20,outline:"1px solid #1e1e2e"},
+    shdr:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:12},
+    stit:{fontSize:20,fontWeight:600,color:"#FFE66D",marginBottom:4},
+    sgen:{fontSize:11,color:"#555",fontFamily:"monospace"},
+    scpb:{background:"transparent",border:"1px solid #333",borderRadius:4,color:"#666",padding:"4px 12px",fontSize:11,cursor:"pointer",fontFamily:"monospace"},
+    slog:{fontSize:14,fontStyle:"italic",color:"#4ECDC4",marginBottom:18,lineHeight:1.6},
+    scrow:{display:"flex",gap:12,marginBottom:8,alignItems:"flex-start"},
+    scact:{fontSize:10,color:"#FFE66D",fontFamily:"monospace",minWidth:60,paddingTop:2},
+    scdsc:{fontSize:13,color:"#aaa",lineHeight:1.6},
+    hbox:{background:"#FFE66D11",borderRadius:6,padding:"10px 14px",fontSize:13,color:"#d4d0c8",lineHeight:1.6},
+    swr:{display:"flex",flexWrap:"wrap",gap:8,marginBottom:20},
+    sw:{background:"#111118",border:"1px solid #2a2a3a",borderRadius:6,padding:"8px 16px",fontSize:15,color:"#e8e4dc",cursor:"pointer",fontFamily:"'Noto Serif KR',serif"},
+    ssb:{background:"#111118",border:"1px solid #2a2a3a",borderRadius:8,padding:"16px 20px",marginBottom:20,display:"flex",alignItems:"flex-start",gap:8},
+    sq:{color:"#FF8CC8",fontSize:24,lineHeight:1,marginTop:-2},
+    ss:{fontSize:15,color:"#d4d0c8",lineHeight:1.7,fontStyle:"italic"},
+    roll:{background:"transparent",border:"1px solid #2a2a3a",borderRadius:6,color:"#888",padding:"9px 16px",fontSize:13,cursor:"pointer",fontFamily:"monospace"},
+    mrow:{display:"flex",gap:8,marginBottom:16},
+    mbtn:{flex:1,background:"#111118",border:"1px solid #2a2a3a",borderRadius:8,padding:"12px 8px",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:4,color:"#666",fontFamily:"monospace",transition:"all .15s"},
+    mbtnA:{background:"#FFE66D15",borderColor:"#FFE66D88",color:"#FFE66D"},
+    srbox:{background:"#111118",border:"1px solid #FF8CC433",borderRadius:10,padding:18,marginBottom:28,outline:"1px solid #1e1e2e"},
+    sitem:{borderBottom:"1px solid #1e1e2e",paddingBottom:14,marginBottom:14},
+    uibtn:{background:"transparent",border:"1px solid #FF8CC4",borderRadius:4,color:"#FF8CC4",padding:"4px 12px",fontSize:11,cursor:"pointer",fontFamily:"monospace"},
+    prow:{display:"flex",gap:12,background:"#0e0e1a",borderRadius:8,padding:"12px 14px",alignItems:"flex-start"},
+    pno:{width:24,height:24,background:"#FF8CC422",border:"1px solid #FF8CC444",borderRadius:4,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,color:"#FF8CC4",fontFamily:"monospace",flexShrink:0,fontWeight:700},
+    pshot:{fontSize:10,color:"#FF8CC4",fontFamily:"monospace",marginBottom:4,letterSpacing:".05em"},
+    pdesc:{fontSize:13,color:"#d4d0c8",lineHeight:1.6},
+    psfx:{fontSize:12,color:"#A78BFA",fontStyle:"italic",marginTop:4},
+    toast:{position:"fixed",bottom:28,left:"50%",transform:"translateX(-50%)",color:"#fff",padding:"9px 22px",borderRadius:20,fontSize:12,fontFamily:"monospace",zIndex:100,boxShadow:"0 4px 20px rgba(0,0,0,.5)",whiteSpace:"nowrap"},
+  };
+
+  const sparkGo=sMode==="idea"?handleSparkIdea:sMode==="scene"?handleSparkScene:handleSparkStory;
+  const sparkLabel=sMode==="idea"?"✦ 소재 아이디어 제안받기":sMode==="scene"?"✦ 장면 콘티 생성하기":"✦ 단편 이야기 생성하기";
+
+  return(
+    <div style={R.root}>
+      {!apiKey&&<ApiModal onSave={saveKey}/>}
+
+      <header style={R.hdr}>
+        <div style={R.hdrI}>
+          <div style={R.logo}><span style={R.lmark}>✦</span><span style={R.ltxt}>MANGA VAULT</span></div>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <span style={R.hmeta}>{ideas.length}개</span>
+            <button onClick={doExportTxt} style={R.expBtn} className="hov">↓ TXT</button>
+            <button onClick={doExportJSON} style={R.expBtn} className="hov">↓ JSON</button>
+            <button onClick={()=>{localStorage.removeItem("mv-key");setApiKey("");}} style={{...R.expBtn,color:"#333"}} className="hov" title="API 키 변경">⚙</button>
+          </div>
+        </div>
+      </header>
+
+      <div style={R.tabBar}>
+        {["소재 금고","스토리 조합","영감 스파크"].map((t,i)=>(
+          <button key={t} onClick={()=>setTab(i)} style={{...R.tabBtn,...(tab===i?R.tabBtnA:{})}}>
+            {t}{i===1&&sel.length>0&&<span style={R.badge}>{sel.length}</span>}
+          </button>
+        ))}
+      </div>
+
+      <main style={R.main}>
+
+        {/* ── TAB 0 ── */}
+        {tab===0&&<>
+          <section style={{marginBottom:24}}>
+            <div style={R.lbl}>새 소재 메모</div>
+            <textarea value={memo} onChange={e=>setMemo(e.target.value)}
+              onKeyDown={e=>{if(e.key==="Enter"&&(e.metaKey||e.ctrlKey))handleSubmit();}}
+              placeholder={"생각난 소재를 자유롭게 적어보세요\n예) 비오는 날 우산 없이 서있는 여자, 사실 옆집 소년이 좋아서 기다리는 거"}
+              style={R.ta} rows={3}/>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8}}>
+              <span style={R.hint}>Ctrl+Enter로 저장</span>
+              <button onClick={handleSubmit} disabled={loading||!memo.trim()} style={{...R.sbtn,opacity:loading||!memo.trim()?.4:1}} className="sub-btn">
+                {loading?<><span className="spin">◐</span> 분석 중</>:"AI로 정리 ✦"}
+              </button>
+            </div>
+          </section>
+
+          <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:10}}>
+            <button onClick={()=>setFilter("전체")} style={{...R.chip,...(filter==="전체"?R.chipA:{})}}>전체 {ideas.length}</button>
+            {Object.entries(CATS).map(([cat,{icon,color}])=>counts[cat]?(
+              <button key={cat} onClick={()=>setFilter(cat===filter?"전체":cat)}
+                style={{...R.chip,...(filter===cat?{background:color+"22",borderColor:color,color}:{})}}>
+                {icon} {cat} {counts[cat]}
+              </button>
+            ):null)}
+          </div>
+          <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="검색..." style={{...R.srch,marginBottom:20}}/>
+          {ideas.length>=2&&<div style={R.chint}>카드 옆 <span style={{color:"#4ECDC4"}}>◈</span> 버튼으로 소재를 선택하면 스토리 조합이 가능해요</div>}
+
+          {filtered.length===0&&<div style={R.empty}>{ideas.length===0?"첫 소재를 입력해보세요 ✦":"검색 결과가 없어요"}</div>}
+          <div style={R.grid}>
+            {filtered.map(idea=>{
+              const cat=CATS[idea.category]||CATS["기타"];
+              const isExp=expanded===idea.id;
+              const isSel=sel.includes(idea.id);
+              return(
+                <div key={idea.id} style={{...R.card,borderColor:isSel?cat.color:isExp?cat.color+"88":"transparent"}}
+                  className="idea-card" onClick={()=>setExpanded(isExp?null:idea.id)}>
+                  <div style={R.ctop}>
+                    <span style={{...R.cbadge,background:cat.color+"22",color:cat.color}}>{cat.icon} {idea.category}</span>
+                    <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                      <span style={R.cdate}>{fmt(idea.createdAt)}</span>
+                      <button onClick={e=>toggleSel(idea.id,e)} style={{...R.selbtn,...(isSel?{background:"#4ECDC4",color:"#000"}:{})}} title="스토리 조합에 추가">◈</button>
+                    </div>
+                  </div>
+                  {idea.hook&&<div style={{...R.hook,borderLeftColor:cat.color}}>{idea.hook}</div>}
+                  <p style={R.raw}>{idea.raw}</p>
+                  {isExp&&(
+                    <div style={R.exbox} className="ei">
+                      <div style={R.rlbl}>✦ AI가 다듬은 소재</div>
+                      <p style={R.rtxt}>{idea.refined}</p>
+                      {idea.tags.length>0&&<div style={R.tags}>{idea.tags.map(t=><span key={t} style={R.tag}>#{t}</span>)}</div>}
+                      <div style={{display:"flex",gap:8}}>
+                        <button onClick={e=>copyText(`[${idea.category}] ${idea.hook?idea.hook+"\n\n":""}원본: ${idea.raw}\n\nAI 정리: ${idea.refined}${idea.tags.length?"\n\n태그: "+idea.tags.map(t=>"#"+t).join(" "):""}`,e)} style={R.cpy}>복사</button>
+                        <button onClick={e=>delIdea(idea.id,e)} style={R.del}>삭제</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>}
+
+        {/* ── TAB 1 ── */}
+        {tab===1&&(
+          <div>
+            <div style={R.lbl}>소재 선택 ({sel.length}/6)</div>
+            {sel.length===0
+              ?<div style={{...R.empty,marginBottom:24}}>소재 금고 탭에서 ◈ 버튼으로 소재를 골라보세요</div>
+              :<div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:20}}>
+                {sel.map(sid=>{
+                  const idea=ideas.find(i=>i.id===sid);if(!idea)return null;
+                  const cat=CATS[idea.category]||CATS["기타"];
+                  return(
+                    <div key={sid} style={{...R.sch,borderLeftColor:cat.color}}>
+                      <span style={{color:cat.color,fontSize:12,marginRight:8}}>{cat.icon} {idea.category}</span>
+                      <span style={{flex:1,fontSize:13,color:"#ccc"}}>{idea.hook||idea.raw.slice(0,60)}</span>
+                      <button onClick={()=>setSel(p=>p.filter(x=>x!==sid))} style={R.rmv}>✕</button>
+                    </div>
+                  );
+                })}
+              </div>
+            }
+            <button onClick={handleCombine} disabled={sel.length<2||combining}
+              style={{...R.cbtn,opacity:sel.length<2||combining?.4:1}} className="sub-btn">
+              {combining?<><span className="spin">◐</span> 스토리 생성 중...</>:`✦ ${sel.length}개 소재로 스토리 만들기`}
+            </button>
+            {sel.length<2&&<p style={{...R.hint,marginTop:6}}>소재를 2개 이상 선택해야 해요</p>}
+            {story&&(
+              <div style={R.sbox} className="ei">
+                <div style={R.shdr}>
+                  <div><div style={R.stit}>{story.title}</div><div style={R.sgen}>{story.genre}</div></div>
+                  <button onClick={()=>copyText(`제목: ${story.title}\n장르: ${story.genre}\n한 줄: ${story.logline}\n\n시놉시스:\n${story.synopsis}\n\n장면 구성:\n${story.scenes.map(s=>`[${s.act}] ${s.desc}`).join("\n")}\n\n연출 포인트: ${story.highlight}`)} style={R.scpb}>복사</button>
+                </div>
+                <div style={R.slog}>"{story.logline}"</div>
+                <div style={{marginBottom:16}}><div style={R.lbl}>시놉시스</div><p style={{...R.rtxt,margin:0}}>{story.synopsis}</p></div>
+                <div style={{marginBottom:16}}>
+                  <div style={R.lbl}>장면 구성</div>
+                  {story.scenes?.map((sc,i)=>(
+                    <div key={i} style={R.scrow}><span style={R.scact}>{sc.act}</span><span style={R.scdsc}>{sc.desc}</span></div>
+                  ))}
+                </div>
+                <div style={R.hbox}><span style={{color:"#FFE66D",marginRight:8}}>✦</span>{story.highlight}</div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── TAB 2 ── */}
+        {tab===2&&(
+          <div>
+            <div style={R.lbl}>오늘의 키워드</div>
+            <div style={R.swr}>
+              {sWords.map((w,i)=>(
+                <span key={i} style={R.sw} className="sw hov" onClick={()=>setMemo(p=>p?p+" "+w:w)}>{w}</span>
+              ))}
+            </div>
+            <div style={R.lbl}>오늘의 문장</div>
+            <div style={R.ssb}><span style={R.sq}>"</span><span style={R.ss}>{sSent}</span><span style={R.sq}>"</span></div>
+            <button onClick={rollSpark} style={{...R.roll,marginBottom:20}} className="hov">↻ 키워드 다시 뽑기</button>
+
+            <div style={R.lbl}>AI로 무엇을 만들까요?</div>
+            <div style={R.mrow}>
+              {[{key:"idea",icon:"◉",label:"소재 제안",desc:"아이디어 3개"},{key:"scene",icon:"◈",label:"장면 생성",desc:"5칸 콘티"},{key:"story",icon:"◆",label:"이야기 생성",desc:"4화 구성"}].map(m=>(
+                <button key={m.key} onClick={()=>{setSMode(m.key);setSResult("");setGenContent(null);}}
+                  style={{...R.mbtn,...(sMode===m.key?R.mbtnA:{})}} className="hov">
+                  <span style={{fontSize:16}}>{m.icon}</span>
+                  <span style={{fontWeight:700,fontSize:13}}>{m.label}</span>
+                  <span style={{fontSize:10,opacity:.6}}>{m.desc}</span>
+                </button>
+              ))}
+            </div>
+
+            <button onClick={sparkGo} disabled={sLoading}
+              style={{...R.sbtn,width:"100%",justifyContent:"center",marginBottom:24,opacity:sLoading?.4:1}} className="sub-btn">
+              {sLoading?<><span className="spin">◐</span> 생성 중...</>:sparkLabel}
+            </button>
+
+            {sResult&&(
+              <div style={R.srbox} className="ei">
+                <div style={R.lbl}>AI 소재 제안</div>
+                {sResult.split(/\n(?=\d+\.)/).filter(Boolean).map((item,i)=>{
+                  const clean=item.replace(/^\d+\.\s*/,"").trim();
+                  return(
+                    <div key={i} style={R.sitem}>
+                      <p style={{margin:"0 0 8px",color:"#d4d0c8",fontSize:14,lineHeight:1.7}}>{clean}</p>
+                      <div style={{display:"flex",gap:8}}>
+                        <button onClick={()=>useIdea(clean)} style={R.uibtn} className="hov">소재로 저장하기 →</button>
+                        <button onClick={()=>copyText(clean)} style={{...R.uibtn,borderColor:"#444",color:"#777"}} className="hov">복사</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {genContent?.type==="scene"&&(
+              <div style={{...R.sbox,borderColor:"#FF8CC433"}} className="ei">
+                <div style={R.shdr}>
+                  <div>
+                    <div style={R.stit}>{genContent.data.title}</div>
+                    <div style={{fontSize:11,color:"#FF8CC4",fontFamily:"monospace",marginTop:2}}>분위기 — {genContent.data.mood}</div>
+                  </div>
+                  <button onClick={()=>copyText(`[장면] ${genContent.data.title} / ${genContent.data.mood}\n\n${genContent.data.panels.map(p=>`${p.no}칸 [${p.shot}]\n${p.desc}${p.sfx?"\n"+p.sfx:""}`).join("\n\n")}\n\n연출: ${genContent.data.note}`)} style={R.scpb}>복사</button>
+                </div>
+                <div style={{display:"flex",flexDirection:"column",gap:10,marginBottom:16}}>
+                  {genContent.data.panels?.map((p,i)=>(
+                    <div key={i} style={R.prow}>
+                      <div style={R.pno}>{p.no}</div>
+                      <div style={{flex:1}}>
+                        <div style={R.pshot}>{p.shot}</div>
+                        <div style={R.pdesc}>{p.desc}</div>
+                        {p.sfx&&<div style={R.psfx}>"{p.sfx}"</div>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div style={R.hbox}><span style={{color:"#FF8CC4",marginRight:8}}>✦</span>{genContent.data.note}</div>
+                <button onClick={()=>useIdea(`[장면] ${genContent.data.title}\n${genContent.data.panels?.map(p=>`${p.no}칸: ${p.desc}`).join(" / ")}`)}
+                  style={{...R.uibtn,marginTop:12}} className="hov">소재 금고에 저장하기 →</button>
+              </div>
+            )}
+
+            {genContent?.type==="story"&&(
+              <div style={{...R.sbox,borderColor:"#95E06C33"}} className="ei">
+                <div style={R.shdr}>
+                  <div>
+                    <div style={R.stit}>{genContent.data.title}</div>
+                    <div style={{fontSize:11,color:"#95E06C",fontFamily:"monospace",marginTop:2}}>{genContent.data.genre}</div>
+                  </div>
+                  <button onClick={()=>copyText(`[단편] ${genContent.data.title} (${genContent.data.genre})\n주인공: ${genContent.data.protagonist}\n배경: ${genContent.data.situation}\n\n${genContent.data.acts.map(a=>`${a.act}\n${a.content}`).join("\n\n")}\n\n마지막 컷: ${genContent.data.lastline}\n\n주제: ${genContent.data.theme}`)} style={R.scpb}>복사</button>
+                </div>
+                <div style={{...R.slog,color:"#95E06C"}}>주인공: {genContent.data.protagonist}</div>
+                <p style={{...R.rtxt,margin:"0 0 16px"}}>{genContent.data.situation}</p>
+                <div style={{marginBottom:16}}>
+                  {genContent.data.acts?.map((a,i)=>(
+                    <div key={i} style={{marginBottom:14}}>
+                      <div style={{fontSize:11,color:"#95E06C",fontFamily:"monospace",marginBottom:6}}>{a.act}</div>
+                      <p style={{fontSize:13,color:"#aaa",lineHeight:1.8,margin:0}}>{a.content}</p>
+                    </div>
+                  ))}
+                </div>
+                <div style={{...R.hbox,background:"#95E06C11",marginBottom:10}}><span style={{color:"#95E06C",marginRight:8}}>마지막 컷</span>{genContent.data.lastline}</div>
+                <div style={R.hbox}><span style={{color:"#FFE66D",marginRight:8}}>주제</span>{genContent.data.theme}</div>
+                <button onClick={()=>useIdea(`[단편] ${genContent.data.title}\n주인공: ${genContent.data.protagonist}\n${genContent.data.situation}`)}
+                  style={{...R.uibtn,borderColor:"#95E06C",color:"#95E06C",marginTop:12}} className="hov">소재 금고에 저장하기 →</button>
+              </div>
+            )}
+
+            <div style={{marginTop:32}}>
+              <div style={R.lbl}>키워드 직접 입력</div>
+              <p style={{...R.hint,marginBottom:10}}>위 키워드를 클릭하거나 아래에 자유롭게 메모하세요</p>
+              <textarea value={memo} onChange={e=>setMemo(e.target.value)}
+                placeholder="키워드에서 떠오른 아이디어를 적어보세요..."
+                style={{...R.ta,marginBottom:8}} rows={3}/>
+              <button onClick={()=>{handleSubmit();setTab(0);}} disabled={loading||!memo.trim()}
+                style={{...R.sbtn,opacity:loading||!memo.trim()?.4:1}} className="sub-btn">
+                소재 금고에 저장 ✦
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {toast&&<div style={{...R.toast,background:toast.type==="err"?"#FF6B6B":"#1a1a2e"}} className="ti">{toast.msg}</div>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
