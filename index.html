@@ -1,13 +1,883 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>manga-vault-preview</title>
+    <title>MANGA VAULT</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+    <script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+const CATEGORIES = {
+  캐릭터: { icon: "◉", color: "#FF6B6B" },
+  스토리: { icon: "◈", color: "#4ECDC4" },
+  세계관: { icon: "◆", color: "#FFE66D" },
+  감정씬: { icon: "◎", color: "#FF8CC8" },
+  개그: { icon: "◐", color: "#95E06C" },
+  대사: { icon: "◑", color: "#A78BFA" },
+  연출: { icon: "◒", color: "#FB923C" },
+  기타: { icon: "○", color: "#94A3B8" },
+};
+
+const SPARK_WORDS = [
+  ["비밀","계단","새벽 3시","낯선 번호","첫사랑"],
+  ["교복","지붕","편의점","빗소리","쪽지"],
+  ["거짓말","악수","유리창","반지하","교환일기"],
+  ["전학생","사진관","우산","타임캡슐","벽화"],
+  ["기억상실","쌍둥이","금지구역","마지막 버스","달빛"],
+  ["복수","선생님","공중전화","빈 교실","향수"],
+  ["시험지","옥상","졸업앨범","자판기","소문"],
+  ["이름","소나기","편지함","수면부족","평행세계"],
+];
+
+const SPARK_SENTENCES = [
+  "그 애는 매일 나를 보고 있었지만, 나는 몰랐다",
+  "틀린 답을 썼는데 정답이 됐다",
+  "버려진 줄 알았던 것이 돌아왔다",
+  "처음으로 거짓말을 했다. 그것도 나 자신에게",
+  "우연이라고 하기엔 너무 많이 마주쳤다",
+  "그 방문을 열지 말았어야 했다",
+  "이름을 불렀는데 다른 사람이 뒤를 돌아봤다",
+  "사라진 건 물건이 아니라 기억이었다",
+  "고백을 받은 날, 나는 다른 사람을 생각했다",
+  "마지막이라고 생각했는데 시작이었다",
+  "두 사람은 서로 모르는 척했지만, 모두가 알고 있었다",
+  "그게 거짓말인 걸 알면서도 믿고 싶었다",
+  "연락이 끊긴 그날, 사실 나도 보냈었다",
+  "웃으면서 말했는데 눈은 울고 있었다",
+  "그림 속 인물이 매일 조금씩 달라지고 있었다",
+];
+
+const MEMO_SYSTEM = `당신은 만화 작가의 창작 보조 AI입니다.
+사용자가 입력한 만화 소재 메모를 분석하여 아래 JSON 형식으로만 응답하세요. 다른 텍스트는 절대 포함하지 마세요.
+
+{
+  "category": "캐릭터|스토리|세계관|감정씬|개그|대사|연출|기타",
+  "refined": "다듬어진 소재 설명 (2~4문장, 만화적 표현으로 구체화)",
+  "tags": ["태그1", "태그2", "태그3"],
+  "hook": "이 소재의 핵심 매력 포인트 한 줄"
+}
+
+- category: 소재의 주된 성격에 따라 하나만 선택
+- refined: 원본의 핵심을 살리되 만화 연출로 발전시킨 버전
+- tags: 검색·분류에 유용한 키워드 2~4개
+- hook: 독자를 끌어당길 수 있는 핵심 한 줄`;
+
+const COMBINE_SYSTEM = `당신은 만화 시나리오 작가입니다.
+주어진 소재들을 엮어서 하나의 만화 스토리 개요를 만들어주세요.
+아래 JSON 형식으로만 응답하세요.
+
+{
+  "title": "만화 제목 (짧고 임팩트 있게)",
+  "logline": "한 줄 소개 (50자 이내)",
+  "genre": "장르",
+  "synopsis": "시놉시스 (3~5문장, 기승전결 흐름)",
+  "scenes": [
+    { "act": "오프닝", "desc": "첫 장면 묘사" },
+    { "act": "발단", "desc": "사건의 시작" },
+    { "act": "전환점", "desc": "이야기의 전환" },
+    { "act": "클라이맥스", "desc": "절정 장면" },
+    { "act": "결말", "desc": "엔딩 뉘앙스" }
+  ],
+  "highlight": "가장 인상적인 장면 연출 아이디어"
+}`;
+
+const TABS = ["소재 금고", "스토리 조합", "영감 스파크"];
+
+function MangaVault() {
+  const [tab, setTab] = useState(0);
+  const [ideas, setIdeas] = useState([]);
+  const [memo, setMemo] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [filter, setFilter] = useState("전체");
+  const [search, setSearch] = useState("");
+  const [expandedId, setExpandedId] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [selected, setSelected] = useState([]);
+  const [combining, setCombining] = useState(false);
+  const [story, setStory] = useState(null);
+  const [sparkWords, setSparkWords] = useState([]);
+  const [sparkSentence, setSparkSentence] = useState("");
+  const [sparkLoading, setSparkLoading] = useState(false);
+  const [sparkResult, setSparkResult] = useState("");
+  const [sparkMode, setSparkMode] = useState("idea");
+  const [generatedContent, setGeneratedContent] = useState(null);
+
+  useEffect(() => {
+    const saved = localStorage.getItem("manga-vault-v2");
+    if (saved) setIdeas(JSON.parse(saved));
+    rollSpark();
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("manga-vault-v2", JSON.stringify(ideas));
+  }, [ideas]);
+
+  const showToast = (msg, type = "ok") => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 2800);
+  };
+
+  const copyText = (text, e) => {
+    e?.stopPropagation();
+    navigator.clipboard.writeText(text).then(() => showToast("복사됐어요!")).catch(() => showToast("복사 실패", "err"));
+  };
+
+  const rollSpark = () => {
+    const row = SPARK_WORDS[Math.floor(Math.random() * SPARK_WORDS.length)];
+    const shuffled = [...row].sort(() => Math.random() - 0.5).slice(0, 5);
+    setSparkWords(shuffled);
+    setSparkSentence(SPARK_SENTENCES[Math.floor(Math.random() * SPARK_SENTENCES.length)]);
+    setSparkResult("");
+    setGeneratedContent(null);
+  };
+
+  const handleSubmit = async () => {
+    if (!memo.trim() || loading) return;
+    setLoading(true);
+    const raw = memo.trim();
+    setMemo("");
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1000,
+          system: MEMO_SYSTEM,
+          messages: [{ role: "user", content: raw }],
+        }),
+      });
+      const data = await res.json();
+      const text = data.content?.map((b) => b.text || "").join("") || "";
+      const parsed = JSON.parse(text.replace(/```json|```/g, "").trim());
+      const idea = {
+        id: Date.now(),
+        raw,
+        category: parsed.category || "기타",
+        refined: parsed.refined || raw,
+        tags: parsed.tags || [],
+        hook: parsed.hook || "",
+        createdAt: new Date().toISOString(),
+      };
+      setIdeas((prev) => [idea, ...prev]);
+      setExpandedId(idea.id);
+      showToast("소재가 저장됐어요!");
+    } catch {
+      showToast("AI 처리 중 오류가 발생했어요", "err");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const deleteIdea = (id, e) => {
+    e?.stopPropagation();
+    setIdeas((prev) => prev.filter((i) => i.id !== id));
+    setSelected((prev) => prev.filter((i) => i !== id));
+    if (expandedId === id) setExpandedId(null);
+    showToast("삭제됐어요");
+  };
+
+  const exportToObsidian = () => {
+    if (ideas.length === 0) { showToast("저장된 소재가 없어요", "err"); return; }
+    const today = new Date().toISOString().slice(0, 10);
+    const lines = [
+      `# 소재 금고 (${today})`,
+      `> 총 ${ideas.length}개의 소재`,
+      "",
+    ];
+    const byCategory = {};
+    ideas.forEach((idea) => {
+      if (!byCategory[idea.category]) byCategory[idea.category] = [];
+      byCategory[idea.category].push(idea);
+    });
+    Object.entries(byCategory).forEach(([cat, items]) => {
+      const { icon } = CATEGORIES[cat] || { icon: "○" };
+      lines.push(`## ${icon} ${cat}`, "");
+      items.forEach((idea) => {
+        const date = idea.createdAt ? idea.createdAt.slice(0, 10) : "";
+        lines.push(`### ${idea.hook || idea.raw.slice(0, 30)}`);
+        lines.push(`> ${date}`);
+        lines.push("");
+        lines.push(`**원본 메모:** ${idea.raw}`);
+        lines.push("");
+        lines.push(`**다듬은 소재:** ${idea.refined}`);
+        lines.push("");
+        if (idea.tags?.length) lines.push(`**태그:** ${idea.tags.map((t) => `#${t}`).join(" ")}`);
+        lines.push("", "---", "");
+      });
+    });
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `소재금고_${today}.md`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showToast("옵시디언용 MD 파일 다운로드됐어요!");
+  };
+
+  const toggleSelect = (id, e) => {
+    e.stopPropagation();
+    setSelected((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : prev.length < 6 ? [...prev, id] : prev
+    );
+  };
+
+  const handleCombine = async () => {
+    if (selected.length < 2 || combining) return;
+    setCombining(true);
+    setStory(null);
+    const picks = ideas.filter((i) => selected.includes(i.id));
+    const prompt = picks
+      .map((p, idx) => `소재 ${idx + 1} [${p.category}]: ${p.refined || p.raw}`)
+      .join("\n");
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1500,
+          system: COMBINE_SYSTEM,
+          messages: [{ role: "user", content: prompt }],
+        }),
+      });
+      const data = await res.json();
+      const text = data.content?.map((b) => b.text || "").join("") || "";
+      setStory(JSON.parse(text.replace(/```json|```/g, "").trim()));
+    } catch {
+      showToast("스토리 생성 중 오류가 발생했어요", "err");
+    } finally {
+      setCombining(false);
+    }
+  };
+
+  const handleSparkAI = async () => {
+    setSparkLoading(true);
+    setSparkResult("");
+    setGeneratedContent(null);
+    const kw = sparkWords.join(", ");
+    const sent = sparkSentence;
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1200,
+          messages: [{ role: "user", content: `다음 키워드와 문장을 참고해서 만화 소재 아이디어를 3가지 제안해줘.\n키워드: ${kw}\n문장: "${sent}"\n\n각각 짧게 2~3문장으로, 번호 리스트로 출력해줘.` }],
+        }),
+      });
+      const data = await res.json();
+      setSparkResult(data.content?.map((b) => b.text || "").join("") || "");
+    } catch {
+      showToast("AI 오류가 발생했어요", "err");
+    } finally {
+      setSparkLoading(false);
+    }
+  };
+
+  const handleGenerateScene = async () => {
+    setSparkLoading(true);
+    setGeneratedContent(null);
+    const kw = sparkWords.join(", ");
+    const sent = sparkSentence;
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1500,
+          system: `당신은 만화 장면 연출가입니다. 아래 JSON 형식으로만 응답하세요.
+{
+  "title": "장면 제목",
+  "mood": "분위기 한 단어",
+  "panels": [
+    { "no": 1, "shot": "카메라 각도 (예: 풀샷/클로즈업/버드아이)", "desc": "칸 묘사 (배경+인물+행동)", "sfx": "효과음 or 대사 (없으면 빈 문자열)" },
+    { "no": 2, "shot": "...", "desc": "...", "sfx": "..." },
+    { "no": 3, "shot": "...", "desc": "...", "sfx": "..." },
+    { "no": 4, "shot": "...", "desc": "...", "sfx": "..." },
+    { "no": 5, "shot": "...", "desc": "...", "sfx": "..." }
+  ],
+  "note": "연출 포인트 한 줄"
+}`,
+          messages: [{ role: "user", content: `키워드: ${kw}\n문장 힌트: "${sent}"\n\n이 재료로 강렬한 만화 장면 1개를 5칸 구성으로 만들어줘.` }],
+        }),
+      });
+      const data = await res.json();
+      const text = data.content?.map((b) => b.text || "").join("") || "";
+      const parsed = JSON.parse(text.replace(/```json|```/g, "").trim());
+      setGeneratedContent({ type: "scene", data: parsed });
+    } catch {
+      showToast("장면 생성 중 오류가 발생했어요", "err");
+    } finally {
+      setSparkLoading(false);
+    }
+  };
+
+  const handleGenerateStory = async () => {
+    setSparkLoading(true);
+    setGeneratedContent(null);
+    const kw = sparkWords.join(", ");
+    const sent = sparkSentence;
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 2000,
+          system: `당신은 단편 만화 시나리오 작가입니다. 아래 JSON 형식으로만 응답하세요.
+{
+  "title": "제목",
+  "genre": "장르",
+  "protagonist": "주인공 한 줄 소개",
+  "situation": "상황 설정 (2~3문장)",
+  "acts": [
+    { "act": "1화 — 도입", "content": "내용 (3~4문장)" },
+    { "act": "2화 — 전개", "content": "내용 (3~4문장)" },
+    { "act": "3화 — 반전", "content": "내용 (3~4문장)" },
+    { "act": "4화 — 결말", "content": "내용 (3~4문장)" }
+  ],
+  "lastline": "마지막 페이지 인상적인 한 컷 묘사",
+  "theme": "작품이 말하고 싶은 것 한 줄"
+}`,
+          messages: [{ role: "user", content: `키워드: ${kw}\n문장 힌트: "${sent}"\n\n이 재료로 단편 만화 이야기(4화 구성)를 만들어줘.` }],
+        }),
+      });
+      const data = await res.json();
+      const text = data.content?.map((b) => b.text || "").join("") || "";
+      const parsed = JSON.parse(text.replace(/```json|```/g, "").trim());
+      setGeneratedContent({ type: "story", data: parsed });
+    } catch {
+      showToast("이야기 생성 중 오류가 발생했어요", "err");
+    } finally {
+      setSparkLoading(false);
+    }
+  };
+
+  const useSparkIdea = (text) => {
+    setMemo(text);
+    setTab(0);
+    showToast("소재 금고 탭에서 저장하세요!");
+  };
+
+  const handleExport = () => {
+    const lines = ["# MANGA VAULT — 소재 내보내기", `내보낸 날짜: ${new Date().toLocaleDateString("ko-KR")}`, `총 소재 수: ${ideas.length}개`, "", "---", ""];
+    ideas.forEach((idea, i) => {
+      const cat = idea.category;
+      lines.push(`## ${i + 1}. [${cat}] ${idea.hook || idea.raw.slice(0, 30)}`);
+      lines.push(`> 원본: ${idea.raw}`);
+      lines.push(`> 다듬기: ${idea.refined}`);
+      if (idea.tags.length) lines.push(`> 태그: ${idea.tags.map((t) => "#" + t).join(" ")}`);
+      lines.push(`> 저장일: ${new Date(idea.createdAt).toLocaleDateString("ko-KR")}`);
+      lines.push("");
+    });
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `manga-vault-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    showToast("내보내기 완료!");
+  };
+
+  const handleExportJSON = () => {
+    const blob = new Blob([JSON.stringify(ideas, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `manga-vault-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    showToast("JSON 내보내기 완료!");
+  };
+
+  const filtered = ideas.filter((idea) => {
+    const matchCat = filter === "전체" || idea.category === filter;
+    const q = search.toLowerCase();
+    const matchSearch =
+      !q ||
+      idea.raw.toLowerCase().includes(q) ||
+      idea.refined.toLowerCase().includes(q) ||
+      idea.tags.some((t) => t.toLowerCase().includes(q));
+    return matchCat && matchSearch;
+  });
+
+  const counts = ideas.reduce((acc, i) => {
+    acc[i.category] = (acc[i.category] || 0) + 1;
+    return acc;
+  }, {});
+
+  const fmt = (iso) => {
+    const d = new Date(iso);
+    return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  };
+
+  return (
+    <div style={S.root}>
+      <style>{CSS}</style>
+
+      <header style={S.header}>
+        <div style={S.headerInner}>
+          <div style={S.logo}>
+            <span style={S.logoMark}>✦</span>
+            <span style={S.logoText}>MANGA VAULT</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span style={S.headerMeta}>{ideas.length}개</span>
+            <button onClick={handleExport} style={S.exportBtn} className="hov-btn" title="텍스트 내보내기">↓ TXT</button>
+            <button onClick={handleExportJSON} style={S.exportBtn} className="hov-btn" title="JSON 내보내기">↓ JSON</button>
+          </div>
+        </div>
+      </header>
+
+      <div style={S.tabBar}>
+        {TABS.map((t, i) => (
+          <button
+            key={t}
+            onClick={() => setTab(i)}
+            style={{ ...S.tabBtn, ...(tab === i ? S.tabBtnActive : {}) }}
+          >
+            {t}
+            {i === 1 && selected.length > 0 && (
+              <span style={S.badge}>{selected.length}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      <main style={S.main}>
+
+        {tab === 0 && (
+          <>
+            <section style={S.inputSection}>
+              <div style={S.label}>새 소재 메모</div>
+              <textarea
+                value={memo}
+                onChange={(e) => setMemo(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) handleSubmit(); }}
+                placeholder={"생각난 소재를 자유롭게 적어보세요\n예) 비오는 날 우산 없이 서있는 여자, 사실 옆집 소년이 좋아서 기다리는 거"}
+                style={S.textarea}
+                rows={3}
+              />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8 }}>
+                <span style={S.hint}>Ctrl+Enter로 저장</span>
+                <button
+                  onClick={handleSubmit}
+                  disabled={loading || !memo.trim()}
+                  style={{ ...S.submitBtn, opacity: loading || !memo.trim() ? 0.4 : 1 }}
+                  className="submit-btn"
+                >
+                  {loading ? <><span className="spin">◐</span> 분석 중</> : "AI로 정리 ✦"}
+                </button>
+              </div>
+            </section>
+
+            <div style={{ ...S.filterRow, justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button onClick={() => setFilter("전체")} style={{ ...S.chip, ...(filter === "전체" ? S.chipActive : {}) }}>전체 {ideas.length}</button>
+                {Object.entries(CATEGORIES).map(([cat, { icon, color }]) =>
+                  counts[cat] ? (
+                    <button key={cat} onClick={() => setFilter(cat === filter ? "전체" : cat)}
+                      style={{ ...S.chip, ...(filter === cat ? { background: color + "22", borderColor: color, color } : {}) }}>
+                      {icon} {cat} {counts[cat]}
+                    </button>
+                  ) : null
+                )}
+              </div>
+              <button
+                onClick={exportToObsidian}
+                disabled={ideas.length === 0}
+                style={{ ...S.chip, borderColor: "#7C3AED", color: "#7C3AED", whiteSpace: "nowrap", opacity: ideas.length === 0 ? 0.4 : 1 }}
+                className="hov-btn"
+              >⬇ 옵시디언 내보내기</button>
+            </div>
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="검색..." style={{ ...S.searchInput, marginBottom: 20 }} />
+
+            {ideas.length >= 2 && (
+              <div style={S.combineHint}>
+                카드 옆 <span style={{ color: "#4ECDC4" }}>◈</span> 버튼으로 소재를 선택하면 스토리 조합이 가능해요
+              </div>
+            )}
+
+            {filtered.length === 0 && (
+              <div style={S.empty}>{ideas.length === 0 ? "첫 소재를 입력해보세요 ✦" : "검색 결과가 없어요"}</div>
+            )}
+            <div style={S.grid}>
+              {filtered.map((idea) => {
+                const cat = CATEGORIES[idea.category] || CATEGORIES["기타"];
+                const expanded = expandedId === idea.id;
+                const isSelected = selected.includes(idea.id);
+                return (
+                  <div key={idea.id}
+                    style={{ ...S.card, borderColor: isSelected ? cat.color : expanded ? cat.color + "88" : "transparent" }}
+                    className="idea-card"
+                    onClick={() => setExpandedId(expanded ? null : idea.id)}
+                  >
+                    <div style={S.cardTop}>
+                      <span style={{ ...S.catBadge, background: cat.color + "22", color: cat.color }}>
+                        {cat.icon} {idea.category}
+                      </span>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                        <span style={S.cardDate}>{fmt(idea.createdAt)}</span>
+                        <button
+                          onClick={(e) => toggleSelect(idea.id, e)}
+                          style={{ ...S.selectBtn, ...(isSelected ? { background: "#4ECDC4", color: "#000" } : {}) }}
+                          title="스토리 조합에 추가"
+                        >◈</button>
+                      </div>
+                    </div>
+                    {idea.hook && <div style={{ ...S.hook, borderLeftColor: cat.color }}>{idea.hook}</div>}
+                    <p style={S.rawText}>{idea.raw}</p>
+                    {expanded && (
+                      <div style={S.expandedBox} className="expand-in">
+                        <div style={S.refinedLabel}>✦ AI가 다듬은 소재</div>
+                        <p style={S.refinedText}>{idea.refined}</p>
+                        {idea.tags.length > 0 && (
+                          <div style={S.tags}>
+                            {idea.tags.map((t) => <span key={t} style={S.tag}>#{t}</span>)}
+                          </div>
+                        )}
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <button onClick={(e) => copyText(`[${idea.category}] ${idea.hook ? idea.hook + "\n\n" : ""}원본: ${idea.raw}\n\nAI 정리: ${idea.refined}${idea.tags.length ? "\n\n태그: " + idea.tags.map(t => "#"+t).join(" ") : ""}`, e)} style={S.copyBtnSmall}>복사</button>
+                          <button onClick={(e) => deleteIdea(idea.id, e)} style={S.deleteBtn}>삭제</button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {tab === 1 && (
+          <div>
+            <div style={S.label}>소재 선택 ({selected.length}/6)</div>
+            {selected.length === 0 ? (
+              <div style={{ ...S.empty, marginBottom: 24 }}>
+                소재 금고 탭에서 ◈ 버튼으로 소재를 골라보세요
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 20 }}>
+                {selected.map((sid) => {
+                  const idea = ideas.find((i) => i.id === sid);
+                  if (!idea) return null;
+                  const cat = CATEGORIES[idea.category] || CATEGORIES["기타"];
+                  return (
+                    <div key={sid} style={{ ...S.selectedChip, borderLeftColor: cat.color }}>
+                      <span style={{ color: cat.color, fontSize: 12, marginRight: 8 }}>{cat.icon} {idea.category}</span>
+                      <span style={{ flex: 1, fontSize: 13, color: "#ccc" }}>{idea.hook || idea.raw.slice(0, 60)}</span>
+                      <button onClick={() => setSelected((p) => p.filter((x) => x !== sid))} style={S.removeBtn}>✕</button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <button
+              onClick={handleCombine}
+              disabled={selected.length < 2 || combining}
+              style={{ ...S.combineBtn, opacity: selected.length < 2 || combining ? 0.4 : 1 }}
+              className="submit-btn"
+            >
+              {combining ? <><span className="spin">◐</span> 스토리 생성 중...</> : `✦ ${selected.length}개 소재로 스토리 만들기`}
+            </button>
+            {selected.length < 2 && <p style={S.hint}>소재를 2개 이상 선택해야 해요</p>}
+            {story && (
+              <div style={S.storyBox} className="expand-in">
+                <div style={S.storyHeader}>
+                  <div>
+                    <div style={S.storyTitle}>{story.title}</div>
+                    <div style={S.storyGenre}>{story.genre}</div>
+                  </div>
+                  <button onClick={() => {
+                    const txt = `제목: ${story.title}\n장르: ${story.genre}\n한 줄: ${story.logline}\n\n시놉시스:\n${story.synopsis}\n\n장면 구성:\n${story.scenes.map(s => `[${s.act}] ${s.desc}`).join("\n")}\n\n연출 포인트: ${story.highlight}`;
+                    navigator.clipboard.writeText(txt);
+                    showToast("클립보드에 복사됐어요!");
+                  }} style={S.copyBtn}>복사</button>
+                </div>
+                <div style={S.storyLogline}>"{story.logline}"</div>
+                <div style={{ marginBottom: 16 }}>
+                  <div style={S.label}>시놉시스</div>
+                  <p style={{ ...S.refinedText, margin: 0 }}>{story.synopsis}</p>
+                </div>
+                <div style={{ marginBottom: 16 }}>
+                  <div style={S.label}>장면 구성</div>
+                  {story.scenes?.map((sc, i) => (
+                    <div key={i} style={S.sceneRow}>
+                      <span style={S.sceneAct}>{sc.act}</span>
+                      <span style={S.sceneDesc}>{sc.desc}</span>
+                    </div>
+                  ))}
+                </div>
+                <div style={S.highlightBox}>
+                  <span style={{ color: "#FFE66D", marginRight: 8 }}>✦</span>
+                  {story.highlight}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 2 && (
+          <div>
+            <div style={S.label}>오늘의 키워드</div>
+            <div style={S.sparkWordRow}>
+              {sparkWords.map((w, i) => (
+                <span key={i} style={S.sparkWord} className="spark-word hov-btn"
+                  onClick={() => setMemo((p) => p ? p + " " + w : w)}>
+                  {w}
+                </span>
+              ))}
+            </div>
+            <div style={S.label}>오늘의 문장</div>
+            <div style={S.sparkSentenceBox}>
+              <span style={S.sparkQuote}>"</span>
+              <span style={S.sparkSentenceText}>{sparkSentence}</span>
+              <span style={S.sparkQuote}>"</span>
+            </div>
+            <button onClick={rollSpark} style={{ ...S.rollBtn, marginBottom: 20 }} className="hov-btn">↻ 키워드 다시 뽑기</button>
+            <div style={S.label}>AI로 무엇을 만들까요?</div>
+            <div style={S.modeRow}>
+              {[
+                { key: "idea", icon: "◉", label: "소재 제안", desc: "아이디어 3개" },
+                { key: "scene", icon: "◈", label: "장면 생성", desc: "5칸 콘티" },
+                { key: "story", icon: "◆", label: "이야기 생성", desc: "4화 구성" },
+              ].map(m => (
+                <button key={m.key} onClick={() => { setSparkMode(m.key); setSparkResult(""); setGeneratedContent(null); }}
+                  style={{ ...S.modeBtn, ...(sparkMode === m.key ? S.modeBtnActive : {}) }}
+                  className="hov-btn">
+                  <span style={{ fontSize: 16 }}>{m.icon}</span>
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>{m.label}</span>
+                  <span style={{ fontSize: 10, opacity: 0.6 }}>{m.desc}</span>
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={sparkMode === "idea" ? handleSparkAI : sparkMode === "scene" ? handleGenerateScene : handleGenerateStory}
+              disabled={sparkLoading}
+              style={{ ...S.submitBtn, width: "100%", justifyContent: "center", marginBottom: 24, opacity: sparkLoading ? 0.4 : 1 }}
+              className="submit-btn"
+            >
+              {sparkLoading
+                ? <><span className="spin">◐</span> 생성 중...</>
+                : sparkMode === "idea" ? "✦ 소재 아이디어 제안받기"
+                : sparkMode === "scene" ? "✦ 장면 콘티 생성하기"
+                : "✦ 단편 이야기 생성하기"}
+            </button>
+            {sparkResult && (
+              <div style={S.sparkResultBox} className="expand-in">
+                <div style={S.label}>AI 소재 제안</div>
+                {sparkResult.split(/\n(?=\d+\.)/).filter(Boolean).map((item, i) => {
+                  const clean = item.replace(/^\d+\.\s*/, "").trim();
+                  return (
+                    <div key={i} style={S.sparkItem}>
+                      <p style={{ margin: "0 0 8px", color: "#d4d0c8", fontSize: 14, lineHeight: 1.7 }}>{clean}</p>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button onClick={() => useSparkIdea(clean)} style={S.useIdeaBtn} className="hov-btn">소재로 저장하기 →</button>
+                        <button onClick={() => copyText(clean)} style={{ ...S.useIdeaBtn, borderColor: "#444", color: "#777" }} className="hov-btn">복사</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {generatedContent?.type === "scene" && (
+              <div style={{ ...S.storyBox, borderColor: "#FF8CC433" }} className="expand-in">
+                <div style={S.storyHeader}>
+                  <div>
+                    <div style={S.storyTitle}>{generatedContent.data.title}</div>
+                    <div style={{ fontSize: 11, color: "#FF8CC4", fontFamily: "monospace", marginTop: 2 }}>
+                      분위기 — {generatedContent.data.mood}
+                    </div>
+                  </div>
+                  <button onClick={() => {
+                    const d = generatedContent.data;
+                    const txt = `[장면] ${d.title} / ${d.mood}\n\n${d.panels.map(p => `${p.no}칸 [${p.shot}]\n${p.desc}${p.sfx ? "\n" + p.sfx : ""}`).join("\n\n")}\n\n연출: ${d.note}`;
+                    copyText(txt);
+                  }} style={S.copyBtn}>복사</button>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 16 }}>
+                  {generatedContent.data.panels?.map((p, i) => (
+                    <div key={i} style={S.panelRow}>
+                      <div style={S.panelNo}>{p.no}</div>
+                      <div style={{ flex: 1 }}>
+                        <div style={S.panelShot}>{p.shot}</div>
+                        <div style={S.panelDesc}>{p.desc}</div>
+                        {p.sfx && <div style={S.panelSfx}>"{p.sfx}"</div>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div style={S.highlightBox}><span style={{ color: "#FF8CC4", marginRight: 8 }}>✦</span>{generatedContent.data.note}</div>
+                <button onClick={() => useSparkIdea(`[장면] ${generatedContent.data.title}\n${generatedContent.data.panels?.map(p => `${p.no}칸: ${p.desc}`).join(" / ")}`)}
+                  style={{ ...S.useIdeaBtn, marginTop: 12 }} className="hov-btn">소재 금고에 저장하기 →</button>
+              </div>
+            )}
+            {generatedContent?.type === "story" && (
+              <div style={{ ...S.storyBox, borderColor: "#95E06C33" }} className="expand-in">
+                <div style={S.storyHeader}>
+                  <div>
+                    <div style={S.storyTitle}>{generatedContent.data.title}</div>
+                    <div style={{ fontSize: 11, color: "#95E06C", fontFamily: "monospace", marginTop: 2 }}>{generatedContent.data.genre}</div>
+                  </div>
+                  <button onClick={() => {
+                    const d = generatedContent.data;
+                    const txt = `[단편] ${d.title} (${d.genre})\n주인공: ${d.protagonist}\n배경: ${d.situation}\n\n${d.acts.map(a => `${a.act}\n${a.content}`).join("\n\n")}\n\n마지막 컷: ${d.lastline}\n\n주제: ${d.theme}`;
+                    copyText(txt);
+                  }} style={S.copyBtn}>복사</button>
+                </div>
+                <div style={{ ...S.storyLogline, color: "#95E06C" }}>주인공: {generatedContent.data.protagonist}</div>
+                <p style={{ ...S.refinedText, margin: "0 0 16px" }}>{generatedContent.data.situation}</p>
+                <div style={{ marginBottom: 16 }}>
+                  {generatedContent.data.acts?.map((a, i) => (
+                    <div key={i} style={{ marginBottom: 14 }}>
+                      <div style={{ ...S.sceneAct, color: "#95E06C", minWidth: "auto", marginBottom: 6, fontSize: 11 }}>{a.act}</div>
+                      <p style={{ ...S.sceneDesc, fontSize: 13, lineHeight: 1.8 }}>{a.content}</p>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ ...S.highlightBox, background: "#95E06C11", marginBottom: 10 }}>
+                  <span style={{ color: "#95E06C", marginRight: 8 }}>마지막 컷</span>{generatedContent.data.lastline}
+                </div>
+                <div style={{ ...S.highlightBox }}>
+                  <span style={{ color: "#FFE66D", marginRight: 8 }}>주제</span>{generatedContent.data.theme}
+                </div>
+                <button onClick={() => useSparkIdea(`[단편] ${generatedContent.data.title}\n주인공: ${generatedContent.data.protagonist}\n${generatedContent.data.situation}`)}
+                  style={{ ...S.useIdeaBtn, borderColor: "#95E06C", color: "#95E06C", marginTop: 12 }} className="hov-btn">소재 금고에 저장하기 →</button>
+              </div>
+            )}
+            <div style={{ marginTop: 32 }}>
+              <div style={S.label}>키워드 직접 입력</div>
+              <p style={{ ...S.hint, marginBottom: 10 }}>위 키워드를 클릭하거나 아래에 자유롭게 메모하세요</p>
+              <textarea
+                value={memo}
+                onChange={(e) => setMemo(e.target.value)}
+                placeholder="키워드에서 떠오른 아이디어를 적어보세요..."
+                style={{ ...S.textarea, marginBottom: 8 }}
+                rows={3}
+              />
+              <button
+                onClick={() => { handleSubmit(); setTab(0); }}
+                disabled={loading || !memo.trim()}
+                style={{ ...S.submitBtn, opacity: loading || !memo.trim() ? 0.4 : 1 }}
+                className="submit-btn"
+              >
+                소재 금고에 저장 ✦
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {toast && (
+        <div style={{ ...S.toast, background: toast.type === "err" ? "#FF6B6B" : "#1a1a2e" }} className="toast-in">
+          {toast.msg}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const S = {
+  root: { minHeight: "100vh", background: "#0a0a0f", color: "#e8e4dc", fontFamily: "'Noto Serif KR', Georgia, serif" },
+  header: { borderBottom: "1px solid #1e1e2e", padding: "0 20px", background: "#0a0a0f", position: "sticky", top: 0, zIndex: 10 },
+  headerInner: { maxWidth: 760, margin: "0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", height: 52 },
+  logo: { display: "flex", alignItems: "center", gap: 8 },
+  logoMark: { color: "#FFE66D", fontSize: 16 },
+  logoText: { fontFamily: "monospace", fontWeight: 700, fontSize: 13, letterSpacing: "0.2em" },
+  headerMeta: { fontSize: 11, color: "#444", fontFamily: "monospace" },
+  exportBtn: { background: "transparent", border: "1px solid #2a2a3a", borderRadius: 4, color: "#666", padding: "4px 10px", fontSize: 11, cursor: "pointer", fontFamily: "monospace" },
+  tabBar: { display: "flex", borderBottom: "1px solid #1e1e2e", padding: "0 20px", maxWidth: 760, margin: "0 auto", gap: 0 },
+  tabBtn: { background: "transparent", border: "none", borderBottom: "2px solid transparent", color: "#555", padding: "12px 18px", fontSize: 13, cursor: "pointer", fontFamily: "monospace", display: "flex", alignItems: "center", gap: 6, transition: "color 0.15s" },
+  tabBtnActive: { color: "#FFE66D", borderBottomColor: "#FFE66D" },
+  badge: { background: "#4ECDC4", color: "#000", borderRadius: 10, padding: "1px 6px", fontSize: 10, fontWeight: 700 },
+  main: { maxWidth: 760, margin: "0 auto", padding: "28px 20px 80px" },
+  label: { fontSize: 10, letterSpacing: "0.18em", color: "#666", fontFamily: "monospace", textTransform: "uppercase", marginBottom: 10 },
+  hint: { fontSize: 11, color: "#444", fontFamily: "monospace" },
+  inputSection: { marginBottom: 24 },
+  textarea: { width: "100%", background: "#111118", border: "1px solid #222230", borderRadius: 8, padding: "12px 14px", color: "#e8e4dc", fontSize: 14, lineHeight: 1.7, resize: "vertical", outline: "none", fontFamily: "'Noto Serif KR', Georgia, serif", boxSizing: "border-box", display: "block" },
+  submitBtn: { background: "#FFE66D", color: "#0a0a0f", border: "none", borderRadius: 6, padding: "9px 20px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "monospace", display: "flex", alignItems: "center", gap: 6 },
+  filterRow: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 },
+  chip: { background: "#111118", border: "1px solid #222230", borderRadius: 20, padding: "4px 12px", fontSize: 11, color: "#777", cursor: "pointer", fontFamily: "monospace" },
+  chipActive: { background: "#FFE66D22", borderColor: "#FFE66D", color: "#FFE66D" },
+  searchInput: { width: "100%", background: "#111118", border: "1px solid #222230", borderRadius: 6, padding: "7px 12px", color: "#e8e4dc", fontSize: 13, outline: "none", fontFamily: "monospace", boxSizing: "border-box", display: "block" },
+  combineHint: { fontSize: 11, color: "#4ECDC4", fontFamily: "monospace", marginBottom: 14, background: "#4ECDC411", borderRadius: 6, padding: "7px 12px" },
+  grid: { display: "flex", flexDirection: "column", gap: 10 },
+  empty: { color: "#333", fontSize: 13, textAlign: "center", padding: "48px 0", fontFamily: "monospace" },
+  card: { background: "#111118", border: "1px solid transparent", borderRadius: 10, padding: "14px 16px", cursor: "pointer", transition: "border-color 0.2s, transform 0.15s", outline: "1px solid #1e1e2e" },
+  cardTop: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
+  catBadge: { fontSize: 10, padding: "2px 9px", borderRadius: 10, fontFamily: "monospace", fontWeight: 600, letterSpacing: "0.05em" },
+  cardDate: { fontSize: 10, color: "#3a3a4a", fontFamily: "monospace" },
+  selectBtn: { background: "#1a1a28", border: "1px solid #2a2a3a", borderRadius: 4, color: "#4ECDC4", padding: "2px 7px", fontSize: 12, cursor: "pointer" },
+  hook: { borderLeft: "2px solid", paddingLeft: 10, marginBottom: 8, fontSize: 13, fontStyle: "italic", color: "#aaa", lineHeight: 1.5 },
+  rawText: { fontSize: 13, color: "#666", lineHeight: 1.65, margin: 0 },
+  expandedBox: { marginTop: 14, borderTop: "1px solid #1e1e2e", paddingTop: 14 },
+  refinedLabel: { fontSize: 10, color: "#FFE66D", fontFamily: "monospace", marginBottom: 6, letterSpacing: "0.1em" },
+  refinedText: { fontSize: 13, color: "#d4d0c8", lineHeight: 1.8, margin: "0 0 12px" },
+  tags: { display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 12 },
+  tag: { fontSize: 10, color: "#444", background: "#1a1a28", padding: "2px 9px", borderRadius: 10, fontFamily: "monospace" },
+  deleteBtn: { background: "transparent", border: "1px solid #2a2a3a", borderRadius: 4, color: "#444", padding: "3px 10px", fontSize: 11, cursor: "pointer", fontFamily: "monospace" },
+  copyBtnSmall: { background: "transparent", border: "1px solid #3a3a4a", borderRadius: 4, color: "#4ECDC4", padding: "3px 10px", fontSize: 11, cursor: "pointer", fontFamily: "monospace" },
+  selectedChip: { background: "#111118", borderLeft: "3px solid", borderRadius: 6, padding: "10px 12px", display: "flex", alignItems: "center", gap: 0, outline: "1px solid #1e1e2e" },
+  removeBtn: { background: "transparent", border: "none", color: "#444", cursor: "pointer", fontSize: 14, padding: "0 4px" },
+  combineBtn: { background: "#4ECDC4", color: "#000", border: "none", borderRadius: 6, padding: "10px 22px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "monospace", display: "flex", alignItems: "center", gap: 6, marginBottom: 8 },
+  storyBox: { background: "#111118", border: "1px solid #4ECDC433", borderRadius: 10, padding: "20px", marginTop: 20, outline: "1px solid #1e1e2e" },
+  storyHeader: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 },
+  storyTitle: { fontSize: 20, fontWeight: 600, color: "#FFE66D", marginBottom: 4 },
+  storyGenre: { fontSize: 11, color: "#555", fontFamily: "monospace" },
+  copyBtn: { background: "transparent", border: "1px solid #333", borderRadius: 4, color: "#666", padding: "4px 12px", fontSize: 11, cursor: "pointer", fontFamily: "monospace" },
+  storyLogline: { fontSize: 14, fontStyle: "italic", color: "#4ECDC4", marginBottom: 18, lineHeight: 1.6 },
+  sceneRow: { display: "flex", gap: 12, marginBottom: 8, alignItems: "flex-start" },
+  sceneAct: { fontSize: 10, color: "#FFE66D", fontFamily: "monospace", minWidth: 60, paddingTop: 2 },
+  sceneDesc: { fontSize: 13, color: "#aaa", lineHeight: 1.6 },
+  highlightBox: { background: "#FFE66D11", borderRadius: 6, padding: "10px 14px", fontSize: 13, color: "#d4d0c8", lineHeight: 1.6 },
+  sparkWordRow: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 20 },
+  sparkWord: { background: "#111118", border: "1px solid #2a2a3a", borderRadius: 6, padding: "8px 16px", fontSize: 15, color: "#e8e4dc", cursor: "pointer", fontFamily: "'Noto Serif KR', serif" },
+  sparkSentenceBox: { background: "#111118", border: "1px solid #2a2a3a", borderRadius: 8, padding: "16px 20px", marginBottom: 20, display: "flex", alignItems: "flex-start", gap: 8 },
+  sparkQuote: { color: "#FF8CC8", fontSize: 24, lineHeight: 1, marginTop: -2 },
+  sparkSentenceText: { fontSize: 15, color: "#d4d0c8", lineHeight: 1.7, fontStyle: "italic" },
+  rollBtn: { background: "transparent", border: "1px solid #2a2a3a", borderRadius: 6, color: "#888", padding: "9px 16px", fontSize: 13, cursor: "pointer", fontFamily: "monospace" },
+  modeRow: { display: "flex", gap: 8, marginBottom: 16 },
+  modeBtn: { flex: 1, background: "#111118", border: "1px solid #2a2a3a", borderRadius: 8, padding: "12px 8px", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, color: "#666", fontFamily: "monospace", transition: "all 0.15s" },
+  modeBtnActive: { background: "#FFE66D15", borderColor: "#FFE66D88", color: "#FFE66D" },
+  sparkResultBox: { background: "#111118", border: "1px solid #FF8CC433", borderRadius: 10, padding: "18px", marginBottom: 28, outline: "1px solid #1e1e2e" },
+  sparkItem: { borderBottom: "1px solid #1e1e2e", paddingBottom: 14, marginBottom: 14 },
+  useIdeaBtn: { background: "transparent", border: "1px solid #FF8CC4", borderRadius: 4, color: "#FF8CC4", padding: "4px 12px", fontSize: 11, cursor: "pointer", fontFamily: "monospace" },
+  panelRow: { display: "flex", gap: 12, background: "#0e0e1a", borderRadius: 8, padding: "12px 14px", alignItems: "flex-start" },
+  panelNo: { width: 24, height: 24, background: "#FF8CC422", border: "1px solid #FF8CC444", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#FF8CC4", fontFamily: "monospace", flexShrink: 0, fontWeight: 700 },
+  panelShot: { fontSize: 10, color: "#FF8CC4", fontFamily: "monospace", marginBottom: 4, letterSpacing: "0.05em" },
+  panelDesc: { fontSize: 13, color: "#d4d0c8", lineHeight: 1.6 },
+  panelSfx: { fontSize: 12, color: "#A78BFA", fontStyle: "italic", marginTop: 4 },
+  toast: { position: "fixed", bottom: 28, left: "50%", transform: "translateX(-50%)", color: "#fff", padding: "9px 22px", borderRadius: 20, fontSize: 12, fontFamily: "monospace", zIndex: 100, boxShadow: "0 4px 20px rgba(0,0,0,0.5)", whiteSpace: "nowrap" },
+};
+
+const CSS = `
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600&display=swap');
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  textarea:focus { border-color: #FFE66D44 !important; }
+  input:focus { border-color: #FFE66D44 !important; }
+  .submit-btn:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+  .hov-btn:hover { opacity: 0.8; }
+  .idea-card:hover { transform: translateY(-1px); }
+  .spark-word:hover { border-color: #FFE66D88 !important; color: #FFE66D !important; }
+  .spin { display: inline-block; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .expand-in { animation: expandIn 0.2s ease; }
+  @keyframes expandIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+  .toast-in { animation: toastIn 0.3s ease; }
+  @keyframes toastIn { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: #0a0a0f; }
+  ::-webkit-scrollbar-thumb { background: #1e1e2e; border-radius: 3px; }
+`;
+
+ReactDOM.createRoot(document.getElementById("root")).render(<MangaVault />);
+    </script>
   </body>
 </html>
